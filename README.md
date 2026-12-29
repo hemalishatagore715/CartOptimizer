@@ -23,7 +23,7 @@ Built for the Sarvam Year-End Hackathon 2026 (Save More Money track), Cart Optim
 - **Manual entry & demo cart:** Enter cart details manually or load the built-in sample cart (`₹189` items, `₹14` handling, `₹30` surge, `₹233` total, `₹499` surge waiver threshold) without requiring an API key.
 - **Fee & waiver analysis:** Missing fee fields default to `₹0` for calculation while preserving their original `null` extracted state; missing or `₹0` thresholds never create offers; overlapping waivers are deduplicated to avoid double counting.
 - **Alternative spending comparison:** Deterministic JavaScript engine compares **Checkout now** against **Add items** and reports current total, alternative total, additional items required, fees waived, and net extra spend or savings.
-- **Recommendation dashboard & session persistence:** Clear verdict panel, two-bar spending comparison chart, collapsible calculation breakdown, tab-scoped `sessionStorage` recovery across refreshes, and a full **Reset** action.
+- **Recommendation dashboard & session persistence:** Clear verdict panel, two-bar spending comparison chart, collapsible calculation breakdown, tab-scoped `sessionStorage` persistence across reloads within the session, and a full **Reset** action.
 
 ## How It Works
 
@@ -64,9 +64,7 @@ Screenshots are processed in memory via `multer` and are not written to disk on 
 
 ## Screenshots and Demo
 
-- **Demo Video:** [Watch the Cart Optimizer walkthrough]
-> https://drive.google.com/file/d/1laXOSNiQtFQ6o645qGjGp__7wIu8597j/view?usp=drive_link
-
+- **Demo Video:** [Watch the Cart Optimizer walkthrough](https://drive.google.com/file/d/1laXOSNiQtFQ6o645qGjGp__7wIu8597j/view?usp=drive_link)
 
 ## Getting Started
 
