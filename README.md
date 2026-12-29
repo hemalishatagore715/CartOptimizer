@@ -64,7 +64,7 @@ Screenshots are processed in memory via `multer` and are not written to disk on 
 
 ## Screenshots and Demo
 
-- **Demo Video:** [Watch the Cart Optimizer walkthrough](https://drive.google.com/file/d/1h-VIbAzzN0wbZVhbP4Tn92JhGQcVR4N5/view?usp=sharing)
+- **Demo Video:** [Watch the Cart Optimizer walkthrough]([https://drive.google.com/file/d/1h-VIbAzzN0wbZVhbP4Tn92JhGQcVR4N5/view?usp=sharing](https://drive.google.com/file/d/1laXOSNiQtFQ6o645qGjGp__7wIu8597j/view?usp=sharing))
 
 No static screenshot images are currently checked into the repository.
 
