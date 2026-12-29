@@ -14,10 +14,12 @@ function ChartTooltip({ active, payload }) {
   if (!active || !payload?.length) return null;
   const item = payload[0].payload;
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-elevated">
-      <p className="font-bold text-navy-900">{item.label}</p>
-      <p className="mt-0.5 font-extrabold text-teal-700 tabular-nums">{formatInr(item.total)}</p>
-      {item.detail && <p className="mt-0.5 text-[11px] text-slate-500">{item.detail}</p>}
+    <div className="rounded-control border border-line bg-surface px-3.5 py-2.5 text-xs shadow-elevated">
+      <p className="font-medium text-navy-900">{item.label}</p>
+      <p className="mt-0.5 text-sm font-semibold text-navy-900 tabular-nums">
+        {formatInr(item.total)}
+      </p>
+      {item.detail && <p className="mt-0.5 text-[11px] text-ink-muted">{item.detail}</p>}
     </div>
   );
 }
@@ -35,39 +37,44 @@ export function SpendingChart({ optimization, selectedScenarioId }) {
     {
       label: 'Checkout now',
       total: scenarioA.currentPayable,
-      color: recommendation.action === 'checkout_now' ? '#0D9488' : '#0F172A',
+      color: recommendation.action === 'checkout_now' ? '#0D1B2A' : '#B8BEC7',
       detail: 'Current cart total',
     },
     {
       label: 'Add items',
       total: activeScenarioB.newPayable,
-      color: recommendation.action === 'add_items' ? '#059669' : '#94A3B8',
+      color: recommendation.action === 'add_items' ? '#0F6B64' : '#D4D1C8',
       detail: `+${formatInr(activeScenarioB.additionalItemsRequired)} items, −${formatInr(activeScenarioB.feesWaived)} fees`,
     },
   ];
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card animate-fade-up">
-      <h3 className="text-sm font-bold text-navy-900">Total Spending Comparison</h3>
-      <div className="mt-4 h-52 w-full">
+    <section className="surface-card p-5 sm:p-6">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-navy-900">
+          Total spending comparison
+        </h3>
+        <span className="text-[11px] text-ink-muted">Lower bar costs less</span>
+      </div>
+      <div className="mt-5 h-52 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 4 }} barSize={64}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+          <BarChart data={data} margin={{ top: 6, right: 12, left: 0, bottom: 2 }} barSize={64}>
+            <CartesianGrid strokeDasharray="2 3" vertical={false} stroke="#EEEDE8" />
             <XAxis
               dataKey="label"
-              tick={{ fill: '#334155', fontSize: 12, fontWeight: 600 }}
-              axisLine={{ stroke: '#E2E8F0' }}
+              tick={{ fill: '#4A5563', fontSize: 12, fontWeight: 500 }}
+              axisLine={{ stroke: '#E6E4DE' }}
               tickLine={false}
             />
             <YAxis
-              tick={{ fill: '#64748B', fontSize: 11 }}
+              tick={{ fill: '#6E7885', fontSize: 11 }}
               axisLine={false}
               tickLine={false}
               tickFormatter={(v) => `₹${v}`}
               width={56}
             />
-            <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }} />
-            <Bar dataKey="total" radius={[8, 8, 0, 0]}>
+            <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(13, 27, 42, 0.03)' }} />
+            <Bar dataKey="total" radius={[6, 6, 0, 0]}>
               {data.map((entry) => (
                 <Cell key={entry.label} fill={entry.color} />
               ))}

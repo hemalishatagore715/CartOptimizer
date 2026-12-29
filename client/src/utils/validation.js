@@ -1,6 +1,18 @@
 export const ALLOWED_TYPES = ['image/png', 'image/jpeg'];
 export const ALLOWED_EXTENSIONS = ['.png', '.jpg', '.jpeg'];
 export const DEFAULT_MAX_UPLOAD_MB = 10;
+export const MAX_AMOUNT = 10_000_000;
+
+export const SOURCE_LABELS = {
+  screenshot: 'From Screenshot',
+  manual: 'Manual',
+  demo: 'Demo Cart',
+};
+
+export function isIncompleteDecimalInput(raw) {
+  const trimmed = (raw ?? '').toString().trim();
+  return trimmed === '.' || /^\d+\.$/.test(trimmed);
+}
 
 export function validateScreenshotFile(file, maxMb = DEFAULT_MAX_UPLOAD_MB) {
   if (!file) {
@@ -75,13 +87,6 @@ export const FIELD_META = {
   advertisedSavings: { label: 'Advertised savings', group: 'offers', placeholder: 'e.g. 51' },
 };
 
-export const FEE_OPTIONS = [
-  { key: 'delivery', label: 'Delivery charge', field: 'deliveryCharge' },
-  { key: 'handling', label: 'Handling charge', field: 'handlingCharge' },
-  { key: 'surge', label: 'Surge charge', field: 'surgeCharge' },
-  { key: 'other', label: 'Other fees', field: 'otherFees' },
-];
-
 export function fieldsFromApiToForm(apiFields = {}) {
   const form = { ...EMPTY_FORM_FIELDS };
   for (const key of NUMERIC_FIELD_KEYS) {
@@ -106,13 +111,27 @@ export function formToOptimizationCart(formFields) {
       continue;
     }
     const cleaned = raw.replace(/₹/g, '').replace(/,/g, '').trim();
-    const num = Number(cleaned);
-    if (!Number.isFinite(num) || !/^-?\d+(?:\.\d{1,4})?$/.test(cleaned)) {
-      fieldErrors[key] = 'Enter a valid number.';
+    if (!cleaned) {
       cart[key] = null;
-    } else if (num < 0) {
-      fieldErrors[key] = 'Price cannot be negative.';
-      cart[key] = num;
+      continue;
+    }
+    if (cleaned.startsWith('-')) {
+      fieldErrors[key] = 'Amount cannot be negative.';
+      cart[key] = null;
+      continue;
+    }
+    if (!/^\d+(?:\.\d{1,4})?$/.test(cleaned)) {
+      fieldErrors[key] = 'Enter a valid amount (e.g. 14 or 14.50).';
+      cart[key] = null;
+      continue;
+    }
+    const num = Number(cleaned);
+    if (!Number.isFinite(num) || num < 0) {
+      fieldErrors[key] = 'Enter a valid non-negative amount.';
+      cart[key] = null;
+    } else if (num > MAX_AMOUNT) {
+      fieldErrors[key] = 'Enter an amount up to ₹1,00,00,000.';
+      cart[key] = null;
     } else {
       cart[key] = Math.round((num + Number.EPSILON) * 100) / 100;
     }

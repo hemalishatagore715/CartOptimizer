@@ -14,6 +14,8 @@ const MISSING_STRINGS = new Set([
   '—',
 ]);
 
+export const MAX_MONEY_AMOUNT = 10_000_000;
+
 /**
  * Round monetary values to 2 decimal places without IEEE-754 drift.
  */
@@ -55,6 +57,13 @@ export function parseMoney(raw, { fieldLabel = 'Amount', allowZeroLiteral = fals
     }
     if (raw < 0) {
       return { ok: false, value: null, error: `${fieldLabel} cannot be negative.` };
+    }
+    if (raw > MAX_MONEY_AMOUNT) {
+      return {
+        ok: false,
+        value: null,
+        error: `${fieldLabel} must be ₹1,00,00,000 or less.`,
+      };
     }
     return { ok: true, value: roundMoney(raw) };
   }
@@ -105,6 +114,13 @@ export function parseMoney(raw, { fieldLabel = 'Amount', allowZeroLiteral = fals
   const numeric = Number(cleaned);
   if (!Number.isFinite(numeric) || numeric < 0) {
     return { ok: false, value: null, error: `${fieldLabel} must be a valid non-negative number.` };
+  }
+  if (numeric > MAX_MONEY_AMOUNT) {
+    return {
+      ok: false,
+      value: null,
+      error: `${fieldLabel} must be ₹1,00,00,000 or less.`,
+    };
   }
 
   return { ok: true, value: roundMoney(numeric) };

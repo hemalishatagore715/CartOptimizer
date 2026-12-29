@@ -18,12 +18,6 @@ export function formatInr(value, { signed = false, empty = 'Missing' } = {}) {
   return num < 0 ? `−₹${formatted}` : `₹${formatted}`;
 }
 
-export function formatConfidence(confidence) {
-  if (typeof confidence !== 'number' || !Number.isFinite(confidence)) return null;
-  const pct = Math.round(confidence * 100);
-  return `${pct}%`;
-}
-
 export function formatFileSize(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
   if (bytes < 1024) return `${bytes} B`;

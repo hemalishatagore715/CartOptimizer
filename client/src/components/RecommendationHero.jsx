@@ -1,20 +1,12 @@
-import { AlertTriangle, CheckCircle2, FlaskConical, ShieldCheck } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { formatInr } from '../utils/format.js';
+import { SOURCE_LABELS } from '../utils/validation.js';
 
-function Metric({ label, value, tone = 'neutral' }) {
-  const toneClass =
-    tone === 'positive'
-      ? 'text-emerald-700'
-      : tone === 'negative'
-        ? 'text-rose-700'
-        : tone === 'accent'
-          ? 'text-teal-700'
-          : 'text-navy-900';
-
+function SummaryFigure({ label, value, valueClass = 'text-navy-900', className = '' }) {
   return (
-    <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5">
-      <p className="text-[11px] font-medium text-slate-500">{label}</p>
-      <p className={`mt-0.5 text-base font-extrabold tracking-tight tabular-nums ${toneClass}`}>
+    <div className={`min-w-0 px-4 py-3.5 ${className}`}>
+      <p className="text-[11px] font-medium text-ink-muted">{label}</p>
+      <p className={`mt-1 text-[17px] font-semibold tracking-[-0.02em] tabular-nums ${valueClass}`}>
         {value}
       </p>
     </div>
@@ -23,7 +15,7 @@ function Metric({ label, value, tone = 'neutral' }) {
 
 export function RecommendationHero({
   optimization,
-  isDemo,
+  sourceMode,
   selectedScenarioId,
   onSelectScenario,
 }) {
@@ -33,48 +25,78 @@ export function RecommendationHero({
 
   const isAddItems = recommendation.action === 'add_items';
   const netDiff = activeScenarioB ? activeScenarioB.netDifference : 0;
+  // Strictly prefer the source mode captured when this recommendation was generated.
+  const resolvedSourceMode = optimization.resultSourceMode ?? sourceMode ?? null;
+  const sourceLabel = resolvedSourceMode ? SOURCE_LABELS[resolvedSourceMode] : null;
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-elevated animate-fade-up">
-      <div className={`h-1.5 w-full ${isAddItems ? 'bg-emerald-500' : 'bg-navy-900'}`} />
-      <div className="p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                isAddItems ? 'bg-emerald-600 text-white' : 'bg-navy-900 text-teal-400'
-              }`}
-            >
-              {isAddItems ? (
-                <CheckCircle2 className="h-5 w-5" />
-              ) : (
-                <ShieldCheck className="h-5 w-5" />
+    <section
+      className={`surface-elevated overflow-hidden animate-fade-up border-t-2 ${
+        isAddItems ? 'border-t-brand-700' : 'border-t-navy-900'
+      }`}
+    >
+      <div className="p-6 sm:p-7">
+        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-start">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="eyebrow">Recommendation</span>
+              {sourceLabel && (
+                <>
+                  <span className="text-line-strong" aria-hidden="true">
+                    ·
+                  </span>
+                  <span
+                    className={`text-[11px] font-medium ${
+                      resolvedSourceMode === 'manual' ? 'text-ink-secondary' : 'text-brand-700'
+                    }`}
+                  >
+                    {sourceLabel}
+                  </span>
+                </>
               )}
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-extrabold tracking-tight text-navy-900 sm:text-2xl">
-                  {recommendation.label}
-                </h2>
-                {isDemo ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200">
-                    <FlaskConical className="h-2.5 w-2.5" />
-                    Demo Cart
-                  </span>
-                ) : (
-                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
-                    From Screenshot
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 text-sm text-slate-600">{explanation.summary}</p>
-            </div>
+            <h2
+              className={`mt-1.5 text-[28px] font-semibold leading-tight tracking-[-0.03em] sm:text-[32px] ${
+                isAddItems ? 'text-brand-700' : 'text-navy-900'
+              }`}
+            >
+              {recommendation.label}
+            </h2>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-ink-secondary">
+              {explanation.summary}
+            </p>
+          </div>
+
+          <div className="shrink-0 border-t border-line-subtle pt-4 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0 sm:text-right">
+            <p className="eyebrow">
+              {isAddItems ? 'Recommended total' : 'Payable now'}
+            </p>
+            <p className="mt-1 text-[34px] font-bold leading-none tracking-[-0.035em] text-navy-900 tabular-nums sm:text-[38px]">
+              {formatInr(recommendation.recommendedTotal)}
+            </p>
+            {activeScenarioB && (
+              <p
+                className={`mt-2 text-xs font-medium tabular-nums ${
+                  netDiff < 0
+                    ? 'text-brand-700'
+                    : netDiff > 0
+                      ? 'text-danger-600'
+                      : 'text-ink-muted'
+                }`}
+              >
+                {netDiff < 0
+                  ? `Saves ${formatInr(Math.abs(netDiff))} vs waiting`
+                  : netDiff > 0
+                    ? `Avoids ${formatInr(netDiff)} extra spend`
+                    : 'Same total as unlocking offer'}
+              </p>
+            )}
           </div>
         </div>
 
-        {/* Multi-threshold switcher only when > 1 actionable offer exists */}
+        {/* Multi-threshold switcher only when more than one actionable offer exists */}
         {candidateScenarios.length > 1 && (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="mt-5 flex flex-wrap items-center gap-1.5">
             {candidateScenarios.map((tier) => {
               const selected = activeScenarioB?.id === tier.id;
               return (
@@ -82,10 +104,10 @@ export function RecommendationHero({
                   key={tier.id}
                   type="button"
                   onClick={() => onSelectScenario(tier.id)}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition tabular-nums ${
+                  className={`h-8 rounded-control border px-3 text-xs font-medium transition-colors tabular-nums ${
                     selected
-                      ? 'border-teal-600 bg-teal-50 text-teal-800'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300'
+                      ? 'border-navy-900 bg-navy-900 text-white'
+                      : 'border-line bg-surface-muted text-ink-secondary hover:border-line-strong hover:text-navy-900'
                   }`}
                 >
                   +{formatInr(tier.additionalItemsRequired)} ({tier.unlockedOfferLabels.join(' + ')})
@@ -95,47 +117,59 @@ export function RecommendationHero({
           </div>
         )}
 
-        {/* Single compact metric row — no duplicates */}
-        {activeScenarioB ? (
-          <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-            <Metric label="Current total" value={formatInr(scenarioA.currentPayable)} />
-            <Metric label="Alternative total" value={formatInr(activeScenarioB.newPayable)} />
-            <Metric
-              label="Additional items"
-              value={formatInr(activeScenarioB.additionalItemsRequired)}
-            />
-            <Metric
-              label="Fees waived"
-              value={formatInr(activeScenarioB.feesWaived)}
-              tone="accent"
-            />
-            <Metric
-              label={netDiff < 0 ? 'Net savings' : netDiff > 0 ? 'Net extra spend' : 'Net difference'}
-              value={formatInr(Math.abs(netDiff), { signed: false })}
-              tone={netDiff < 0 ? 'positive' : netDiff > 0 ? 'negative' : 'neutral'}
-            />
-          </div>
-        ) : (
-          <div className="mt-5 max-w-xs">
-            <Metric label="Current total" value={formatInr(scenarioA.currentPayable)} />
-          </div>
-        )}
-
-        {/* Show warnings ONLY when relevant */}
+        {/* Warnings appear only when genuinely relevant */}
         {warnings?.length > 0 && (
-          <div className="mt-4 space-y-1.5">
+          <div className="mt-5 space-y-2">
             {warnings.map((w, idx) => (
               <div
                 key={idx}
-                className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900"
+                className="flex items-start gap-2 rounded-control border border-caution-200 bg-caution-50 px-3.5 py-2.5 text-xs leading-5 text-caution-800"
               >
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-caution-600" />
                 <span>{w}</span>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {/* Single hairline-divided summary ledger strip */}
+      {activeScenarioB ? (
+        <div className="grid grid-cols-2 divide-y divide-line border-t border-line bg-surface-muted sm:grid-cols-3 sm:divide-x xl:grid-cols-5 xl:divide-y-0">
+          <SummaryFigure label="Current total" value={formatInr(scenarioA.currentPayable)} />
+          <SummaryFigure label="Alternative total" value={formatInr(activeScenarioB.newPayable)} />
+          <SummaryFigure
+            label="Additional items"
+            value={formatInr(activeScenarioB.additionalItemsRequired)}
+          />
+          <SummaryFigure
+            label="Fees waived"
+            value={formatInr(activeScenarioB.feesWaived)}
+            valueClass="text-brand-700"
+          />
+          <SummaryFigure
+            label={netDiff < 0 ? 'Net savings' : netDiff > 0 ? 'Net extra spend' : 'Net difference'}
+            value={formatInr(Math.abs(netDiff), { signed: false })}
+            valueClass={
+              netDiff < 0
+                ? 'text-brand-700'
+                : netDiff > 0
+                  ? 'text-danger-600'
+                  : 'text-navy-900'
+            }
+            className="col-span-2 sm:col-span-1"
+          />
+        </div>
+      ) : (
+        <div className="border-t border-line bg-surface-muted px-6 py-3.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-ink-muted">Current total</span>
+            <span className="font-semibold text-navy-900 tabular-nums">
+              {formatInr(scenarioA.currentPayable)}
+            </span>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

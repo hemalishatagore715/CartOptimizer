@@ -2,26 +2,75 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --color-canvas: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-line: #e6e4de;
+  --color-navy: #0d1b2a;
+  --color-brand: #0f6b64;
+  --color-ink-secondary: #4a5563;
+  --radius-card: 12px;
+  --radius-control: 8px;
+}
+
 @layer base {
   html {
     font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
-    background-color: #f6f8fb;
-    color: #0f172a;
+    background-color: var(--color-canvas);
+    color: var(--color-navy);
+  }
+}
+
+@layer components {
+  .surface-card {
+    @apply rounded-card border border-line bg-surface shadow-card;
+  }
+
+  .surface-elevated {
+    @apply rounded-card border border-line bg-surface shadow-elevated;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.06em] text-ink-muted;
+  }
+
+  .btn-primary {
+    @apply inline-flex h-10 items-center justify-center gap-2 rounded-control bg-navy-900 px-4 text-[13px] font-medium text-white shadow-control transition-colors duration-150 hover:bg-navy-800 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:ring-offset-1 focus:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary-lg {
+    @apply btn-primary h-11 text-sm font-semibold;
+  }
+
+  .btn-secondary {
+    @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-control border border-line-strong bg-surface px-3.5 text-[13px] font-medium text-navy-900 shadow-control transition-colors duration-150 hover:border-ink-subtle hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-navy-900/10 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-control px-2.5 text-xs font-medium text-ink-secondary transition-colors duration-150 hover:bg-surface-subtle hover:text-navy-900 focus:outline-none focus:ring-2 focus:ring-navy-900/10 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .input-field {
+    @apply h-10 w-full rounded-control border border-line-strong bg-surface pl-7 pr-3 text-sm font-medium text-navy-900 tabular-nums outline-none transition-colors duration-150 placeholder:font-normal placeholder:text-ink-subtle hover:border-ink-subtle focus:border-navy-900 focus:ring-2 focus:ring-navy-900/10;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1, 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
-@keyframes fadeSlideUp {
+@keyframes subtleEnter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -30,16 +79,14 @@
 }
 
 .animate-fade-up {
-  animation: fadeSlideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: subtleEnter 200ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
-/* Remove number input spinners for cleaner fintech inputs */
-input[type='number']::-webkit-outer-spin-button,
-input[type='number']::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-input[type='number'] {
-  -moz-appearance: textfield;
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
 }

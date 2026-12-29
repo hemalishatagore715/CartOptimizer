@@ -383,6 +383,62 @@ describe('optimizeCart', () => {
     );
   });
 
+  it('verifies the full sample cart with explicit zeros, MRP ₹449, savings ₹260, and ₹499 threshold', () => {
+    const cart = {
+      discountedItemsTotal: 189,
+      grandTotal: 233,
+      handlingCharge: 14,
+      surgeCharge: 30,
+      deliveryCharge: 0,
+      otherFees: 0,
+      originalItemsTotal: 449,
+      advertisedSavings: 260,
+      surgeWaiverThreshold: 499,
+    };
+
+    const discountedResult = optimizeCart({
+      cart,
+      confirmations: {
+        surgeThresholdBasis: 'discounted',
+        surgeWaivedFees: ['surge'],
+      },
+    });
+    assert.equal(discountedResult.status, 'complete');
+    assert.equal(discountedResult.recommendation.action, 'checkout_now');
+    assert.equal(discountedResult.scenarioA.currentPayable, 233);
+    assert.equal(discountedResult.scenarioB.additionalItemsRequired, 310);
+    assert.equal(discountedResult.scenarioB.feesWaived, 30);
+    assert.equal(discountedResult.scenarioB.newPayable, 513);
+    assert.equal(discountedResult.scenarioB.extraSpending, 280);
+    assert.equal(discountedResult.reconciliation.hasDiscrepancy, false);
+    assert.equal(discountedResult.defaultedFeeFields.length, 0);
+
+    const originalResult = optimizeCart({
+      cart,
+      confirmations: {
+        surgeThresholdBasis: 'original',
+        surgeWaivedFees: ['surge'],
+      },
+    });
+    assert.equal(originalResult.status, 'complete');
+    assert.equal(originalResult.recommendation.action, 'checkout_now');
+    assert.equal(originalResult.scenarioB.additionalItemsRequired, 50);
+    assert.equal(originalResult.scenarioB.feesWaived, 30);
+    assert.equal(originalResult.scenarioB.newPayable, 253);
+    assert.equal(originalResult.scenarioB.extraSpending, 20);
+  });
+
+  it('rejects unrealistically large monetary values above ₹1,00,00,000', () => {
+    const huge = optimizeCart({
+      cart: {
+        discountedItemsTotal: 99_000_000,
+        grandTotal: 99_000_000,
+      },
+    });
+    assert.equal(huge.status, 'invalid_input');
+    assert.ok(huge.errors.some((e) => /1,00,00,000/.test(e.message)));
+  });
+
   it('handles decimal currency values cleanly without floating-point drift', () => {
     const result = optimizeCart({
       cart: {

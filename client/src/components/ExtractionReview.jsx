@@ -1,16 +1,7 @@
-import { useState } from 'react';
-import {
-  AlertTriangle,
-  Calculator,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  FlaskConical,
-  IndianRupee,
-  RotateCcw,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertCircle, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import { formatInr } from '../utils/format.js';
-import { FIELD_META } from '../utils/validation.js';
+import { FIELD_META, SOURCE_LABELS } from '../utils/validation.js';
 import { StatusBanner } from './StatusBanner.jsx';
 
 const FEE_FIELDS = [
@@ -20,11 +11,42 @@ const FEE_FIELDS = [
   { key: 'other', field: 'otherFees', label: 'Other fees' },
 ];
 
+const OFFER_DEFS = [
+  {
+    id: 'surge_waiver',
+    title: 'Surge waiver',
+    thresholdField: 'surgeWaiverThreshold',
+    feeKey: 'surge',
+    feeField: 'surgeCharge',
+    feeLabel: 'Surge charge',
+    basisConfirmKey: 'surgeThresholdBasis',
+    waivedConfirmKey: 'surgeWaivedFees',
+  },
+  {
+    id: 'free_delivery',
+    title: 'Free delivery',
+    thresholdField: 'freeDeliveryThreshold',
+    feeKey: 'delivery',
+    feeField: 'deliveryCharge',
+    feeLabel: 'Delivery charge',
+    basisConfirmKey: 'deliveryThresholdBasis',
+    waivedConfirmKey: 'deliveryWaivedFees',
+  },
+];
+
+/**
+ * Top-level stable monetary input.
+ * Uses type="text" + inputMode="decimal" so mouse-wheel scrolling never changes
+ * values, cursor position remains intact, and decimals (e.g. 14.50) edit smoothly.
+ * Reserves fixed space for the optional hint and error line to prevent layout shifts.
+ */
 function MoneyInput({
   fieldKey,
   label,
   value,
   onChange,
+  onFocus,
+  onBlur,
   error,
   placeholder,
   badge,
@@ -33,193 +55,252 @@ function MoneyInput({
   const isEmpty = value === '' || value === null || value === undefined;
 
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <label htmlFor={`field-${fieldKey}`} className="text-xs font-medium text-slate-700">
+    <div className="min-w-0">
+      <div className="mb-1.5 flex min-h-[18px] items-center justify-between gap-2">
+        <label
+          htmlFor={`field-${fieldKey}`}
+          className="truncate text-xs font-medium text-navy-900"
+        >
           {label}
         </label>
-        {badge && (
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-            {badge}
-          </span>
-        )}
+        <span
+          className={`shrink-0 text-[10px] font-medium leading-none text-ink-muted transition-opacity ${
+            badge ? 'opacity-100' : 'pointer-events-none select-none opacity-0'
+          }`}
+          aria-hidden={!badge}
+        >
+          {badge || '\u00A0'}
+        </span>
       </div>
       <div className="relative">
-        <IndianRupee className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        <span
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-medium text-ink-subtle select-none"
+          aria-hidden="true"
+        >
+          ₹
+        </span>
         <input
           id={`field-${fieldKey}`}
-          type="number"
-          min="0"
-          step="0.01"
+          name={fieldKey}
+          type="text"
           inputMode="decimal"
+          autoComplete="off"
           value={value}
           onChange={(e) => onChange(fieldKey, e.target.value)}
+          onFocus={() => onFocus?.(fieldKey)}
+          onBlur={() => onBlur?.(fieldKey)}
           placeholder={placeholder}
-          className={`w-full rounded-lg border py-2 pl-7 pr-3 text-sm font-medium text-navy-900 tabular-nums outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:ring-2 ${
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `error-${fieldKey}` : undefined}
+          className={`input-field ${
             error
-              ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
+              ? 'border-danger-600 bg-danger-50/40 focus:border-danger-600 focus:ring-danger-600/15'
               : highlightMissing && isEmpty
-                ? 'border-amber-300 bg-amber-50/40 focus:border-amber-500 focus:ring-amber-500/20'
-                : 'border-slate-200 bg-white focus:border-teal-500 focus:ring-teal-500/20'
+                ? 'border-caution-600/60 bg-caution-50/50 focus:border-caution-600 focus:ring-caution-600/15'
+                : ''
           }`}
         />
       </div>
-      {error && <p className="mt-1 text-[11px] font-medium text-rose-600">{error}</p>}
+      <p
+        id={`error-${fieldKey}`}
+        className={`mt-1 min-h-[15px] text-[11px] font-medium leading-tight text-danger-600 ${
+          error ? 'opacity-100' : 'opacity-0'
+        }`}
+        aria-live="polite"
+      >
+        {error || '\u00A0'}
+      </p>
     </div>
   );
 }
 
-function OfferConfirmationCard({
-  title,
-  thresholdField,
+function parseNonNegativeOrZero(raw) {
+  if (raw === '' || raw === null || raw === undefined) return 0;
+  const cleaned = String(raw).replace(/₹/g, '').replace(/,/g, '').trim();
+  if (!/^\d+(?:\.\d{1,4})?$/.test(cleaned)) return 0;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+/**
+ * Stable offer rule card. Permanently mounted inside either "Detected offers"
+ * or "More details (optional)" so typing a threshold never reparents the input.
+ */
+function OfferRuleCard({
+  def,
+  originLabel,
   thresholdValue,
-  onThresholdChange,
   thresholdError,
-  feeKey,
-  feeLabel,
+  onFieldChange,
+  onFieldFocus,
+  onFieldBlur,
   feeEffectiveValue,
   basisValue,
   onBasisChange,
   waivedFees,
   onToggleFee,
   formFields,
+  alwaysShowControls,
 }) {
+  const thresholdNum = parseNonNegativeOrZero(thresholdValue);
+  const hasThreshold = thresholdNum > 0;
+  const hasFee = feeEffectiveValue > 0;
+  const showControls = alwaysShowControls || hasThreshold;
+
   const hasOriginal = formFields.originalItemsTotal !== '';
   const hasDiscounted = formFields.discountedItemsTotal !== '';
-  const isFeeChecked = Array.isArray(waivedFees) && waivedFees.includes(feeKey);
+  const isFeeChecked = Array.isArray(waivedFees) && waivedFees.includes(def.feeKey);
   const isExplicitlyExcluded = Array.isArray(waivedFees) && waivedFees.length === 0;
-  const isFullyConfirmed = Boolean(basisValue) && isFeeChecked;
-  const needsConfirmation = !isFullyConfirmed && !isExplicitlyExcluded;
+  const isFullyConfirmed = hasThreshold && hasFee && Boolean(basisValue) && isFeeChecked;
+  const needsConfirmation = hasThreshold && hasFee && !isFullyConfirmed && !isExplicitlyExcluded;
 
   const basisAmountDisplay =
     basisValue === 'original' && hasOriginal
-      ? formatInr(Number(formFields.originalItemsTotal))
+      ? formatInr(parseNonNegativeOrZero(formFields.originalItemsTotal))
       : basisValue === 'discounted' && hasDiscounted
-        ? formatInr(Number(formFields.discountedItemsTotal))
+        ? formatInr(parseNonNegativeOrZero(formFields.discountedItemsTotal))
         : null;
 
+  let statusText = null;
+  let statusColor = 'text-ink-muted';
+  let borderAccent = 'border-line bg-surface-muted';
+
+  if (hasThreshold && !hasFee) {
+    statusText = `No ${def.feeLabel.toLowerCase()}`;
+  } else if (isFullyConfirmed) {
+    statusText = 'Confirmed';
+    statusColor = 'text-brand-700';
+    borderAccent = 'border-line border-l-2 border-l-brand-600 bg-brand-50/35';
+  } else if (isExplicitlyExcluded && hasThreshold && hasFee) {
+    statusText = 'Excluded';
+    statusColor = 'text-caution-700';
+    borderAccent = 'border-line border-l-2 border-l-caution-600 bg-caution-50/50';
+  } else if (needsConfirmation) {
+    statusText = 'Confirmation needed';
+    statusColor = 'text-caution-700';
+    borderAccent = 'border-line border-l-2 border-l-caution-600 bg-caution-50/45';
+  }
+
   return (
-    <div
-      className={`rounded-xl border p-3.5 transition ${
-        isFullyConfirmed
-          ? 'border-emerald-200 bg-emerald-50/40'
-          : isExplicitlyExcluded
-            ? 'border-amber-300 bg-amber-50/60'
-            : 'border-amber-200 bg-amber-50/50'
-      }`}
-    >
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-navy-900">{title}</span>
-        {isFullyConfirmed ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-            <CheckCircle2 className="h-3 w-3" />
-            Confirmed
-          </span>
-        ) : isExplicitlyExcluded ? (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-            Excluded
-          </span>
-        ) : (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-            Needs confirmation
-          </span>
+    <div className={`rounded-control border p-4 transition-colors duration-150 ${borderAccent}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-[13px] font-semibold text-navy-900">{def.title} threshold</span>
+          {originLabel && (
+            <span className="text-[10px] font-medium uppercase tracking-[0.04em] text-ink-muted">
+              · {originLabel}
+            </span>
+          )}
+        </div>
+        {statusText && (
+          <span className={`text-[11px] font-medium ${statusColor}`}>{statusText}</span>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
+      {/* Threshold input stays permanently mounted in this exact grid cell */}
+      <div className="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2 sm:items-start">
         <MoneyInput
-          fieldKey={thresholdField}
-          label="Threshold amount"
+          fieldKey={def.thresholdField}
+          label="Minimum cart value"
           value={thresholdValue}
-          onChange={onThresholdChange}
+          onChange={onFieldChange}
+          onFocus={onFieldFocus}
+          onBlur={onFieldBlur}
           error={thresholdError}
           placeholder="e.g. 499"
         />
 
-        <div>
-          <p className="mb-1 text-[11px] font-medium text-slate-600">Applies to</p>
-          <div className="grid grid-cols-2 gap-1.5">
-            {[
-              {
-                value: 'discounted',
-                label: 'Discounted',
-                sub: hasDiscounted ? formatInr(Number(formFields.discountedItemsTotal)) : null,
-              },
-              {
-                value: 'original',
-                label: 'Original',
-                sub: hasOriginal ? formatInr(Number(formFields.originalItemsTotal)) : null,
-              },
-            ].map((opt) => {
-              const active = basisValue === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onBasisChange(opt.value)}
-                  className={`rounded-lg border px-2 py-1.5 text-center text-xs font-semibold transition ${
-                    active
-                      ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300'
-                  }`}
-                >
-                  {opt.label}
-                  {opt.sub && (
-                    <span
-                      className={`ml-1 text-[10px] font-normal tabular-nums ${
-                        active ? 'text-teal-100' : 'text-slate-400'
-                      }`}
-                    >
-                      {opt.sub}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+        {showControls && hasFee ? (
+          <div className="min-w-0">
+            <p className="mb-1.5 min-h-[18px] text-xs font-medium text-navy-900">Applies to</p>
+            <div className="grid h-10 grid-cols-2 gap-0.5 rounded-control border border-line-strong bg-surface-subtle/60 p-[3px]">
+              {[
+                {
+                  value: 'discounted',
+                  label: 'Discounted',
+                  sub: hasDiscounted
+                    ? formatInr(parseNonNegativeOrZero(formFields.discountedItemsTotal))
+                    : null,
+                },
+                {
+                  value: 'original',
+                  label: 'Original',
+                  sub: hasOriginal
+                    ? formatInr(parseNonNegativeOrZero(formFields.originalItemsTotal))
+                    : null,
+                },
+              ].map((opt) => {
+                const active = basisValue === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onBasisChange(opt.value)}
+                    className={`flex flex-col items-center justify-center rounded-[5px] px-1.5 text-[10.5px] font-medium leading-[12px] transition-colors duration-150 ${
+                      active
+                        ? 'bg-navy-900 text-white shadow-control'
+                        : 'text-ink-secondary hover:bg-surface hover:text-navy-900'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {opt.sub && (
+                      <span
+                        className={`mt-[1px] text-[9.5px] font-normal leading-[11px] tabular-nums ${
+                          active ? 'text-white/75' : 'text-ink-muted'
+                        }`}
+                      >
+                        {opt.sub}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="hidden sm:block" />
+        )}
       </div>
 
-      {/* Explicit, unmistakable confirmation checkbox for this offer rule */}
-      <label
-        className={`mt-3 flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
-          isFeeChecked
-            ? 'border-emerald-200 bg-white text-navy-900'
-            : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300'
-        }`}
-      >
-        <input
-          type="checkbox"
-          checked={isFeeChecked}
-          onChange={() => onToggleFee(feeKey)}
-          className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-        />
-        <span>
-          Waives <strong>{feeLabel.toLowerCase()} ({formatInr(feeEffectiveValue)})</strong> only
-        </span>
-      </label>
+      {/* Confirmation checkbox appears cleanly below without shifting the threshold input */}
+      {showControls && hasFee && (
+        <div className="mt-1.5 space-y-2">
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-control border border-line bg-surface px-3 py-2.5 text-xs font-medium text-navy-900 transition-colors hover:border-line-strong">
+            <input
+              type="checkbox"
+              checked={isFeeChecked}
+              onChange={() => onToggleFee(def.feeKey)}
+              className="h-4 w-4 shrink-0 rounded border-line-strong accent-brand-700 focus:ring-brand-600/30"
+            />
+            <span>
+              Waives{' '}
+              <span className="font-semibold">
+                {def.feeLabel.toLowerCase()} ({formatInr(feeEffectiveValue)})
+              </span>{' '}
+              only
+            </span>
+          </label>
 
-      {isFullyConfirmed && (
-        <p className="mt-2 text-[11px] text-emerald-800 tabular-nums">
-          Confirmed rule: {formatInr(Number(thresholdValue))} on {basisValue} total
-          {basisAmountDisplay ? ` (${basisAmountDisplay})` : ''} waives{' '}
-          {feeLabel.toLowerCase()} ({formatInr(feeEffectiveValue)}).
-        </p>
+          <p
+            className={`text-[11px] leading-4 tabular-nums ${
+              isFullyConfirmed ? 'text-brand-700' : 'text-caution-700'
+            }`}
+          >
+            {isFullyConfirmed
+              ? `Confirmed: reaching ${formatInr(thresholdNum)} on ${basisValue} total${basisAmountDisplay ? ` (${basisAmountDisplay})` : ''} waives ${def.feeLabel.toLowerCase()} (${formatInr(feeEffectiveValue)}).`
+              : isExplicitlyExcluded
+                ? 'Unchecked — this offer is skipped from comparison. Re-check the box to include it.'
+                : 'Apps vary on whether thresholds use discounted or MRP totals, so please confirm before calculating.'}
+          </p>
+        </div>
       )}
-      {isExplicitlyExcluded && (
-        <p className="mt-2 text-[11px] text-amber-800">
-          This offer is unchecked and excluded from the calculation. Check the box above to include
-          it.
-        </p>
-      )}
-      {needsConfirmation && (
-        <p className="mt-2 text-[11px] text-amber-800">
-          {!basisValue && !isFeeChecked
-            ? 'Select Discounted or Original and check the waiver box to apply this offer.'
-            : !basisValue
-              ? 'Select Discounted or Original to apply this offer.'
-              : 'Check the box above to confirm this fee waiver.'}
+
+      {showControls && !hasFee && (
+        <p className="mt-1 text-[11px] leading-4 text-ink-muted">
+          {hasThreshold
+            ? `Enter a ${def.feeLabel.toLowerCase()} above ₹0 to evaluate this waiver.`
+            : `Leave blank if no ${def.title.toLowerCase()} offer applies.`}
         </p>
       )}
     </div>
@@ -228,196 +309,182 @@ function OfferConfirmationCard({
 
 export function ExtractionReview({
   formFields,
-  extractedNullFields,
+  primaryFeeKeys,
+  detectedOfferKeys,
   confirmations,
   fieldErrors,
   fieldWarnings,
-  isDemo,
-  sourceLabel,
+  sourceMode,
+  showMismatchWarning,
   onFieldChange,
+  onFieldFocus,
+  onFieldBlur,
   onConfirmationChange,
   onCalculate,
   onReset,
   missingHighlightKeys,
   isCalculating,
+  resetCounter,
 }) {
   const [showOtherFees, setShowOtherFees] = useState(false);
   const [showMoreDetails, setShowMoreDetails] = useState(false);
 
+  useEffect(() => {
+    setShowOtherFees(false);
+    setShowMoreDetails(false);
+  }, [resetCounter]);
+
   const missingSet = new Set(missingHighlightKeys || []);
+  const primaryFeeSet = new Set(primaryFeeKeys || []);
+  const detectedOfferSet = new Set(detectedOfferKeys || []);
 
-  const toNumberOrZero = (raw) => {
-    if (raw === '' || raw === null || raw === undefined) return 0;
-    const n = Number(raw);
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  };
+  // Stable fee placement: never changes while typing.
+  const primaryFees = FEE_FIELDS.filter((f) => primaryFeeSet.has(f.field));
+  const secondaryFees = FEE_FIELDS.filter((f) => !primaryFeeSet.has(f.field));
 
-  // Detect active thresholds strictly > 0. Missing or ₹0 thresholds never create an offer.
-  const surgeThresholdNum = toNumberOrZero(formFields.surgeWaiverThreshold);
-  const deliveryThresholdNum = toNumberOrZero(formFields.freeDeliveryThreshold);
-  const effectiveSurgeFee = toNumberOrZero(formFields.surgeCharge);
-  const effectiveDeliveryFee = toNumberOrZero(formFields.deliveryCharge);
+  // Stable offer placement: detected vs manual.
+  const detectedOffers = OFFER_DEFS.filter((o) => detectedOfferSet.has(o.id));
+  const manualOffers = OFFER_DEFS.filter((o) => !detectedOfferSet.has(o.id));
 
-  const showSurgeOffer = surgeThresholdNum > 0 && effectiveSurgeFee > 0;
-  const showDeliveryOffer = deliveryThresholdNum > 0 && effectiveDeliveryFee > 0;
-  const hasDetectedOffer = showSurgeOffer || showDeliveryOffer;
-
-  // Determine which fee fields are "applicable" (originally extracted as non-null OR currently > 0 OR linked to an active offer).
-  const isFeeApplicable = (fee) => {
-    if (formFields[fee.field] !== '') return true;
-    if (!extractedNullFields?.has(fee.field)) return true;
-    if (fee.key === 'surge' && surgeThresholdNum > 0) return true;
-    if (fee.key === 'delivery' && deliveryThresholdNum > 0) return true;
-    return false;
-  };
-
-  const primaryFees = FEE_FIELDS.filter(isFeeApplicable);
-  const hiddenFees = FEE_FIELDS.filter((f) => !isFeeApplicable(f));
-
-  // Instant reconciliation preview warning if user entered both subtotal and grand total.
+  // Reconciliation check (only shown after Calculate click).
   const subtotalRaw =
     formFields.discountedItemsTotal !== ''
       ? formFields.discountedItemsTotal
       : formFields.originalItemsTotal;
-  const subtotalNum = subtotalRaw !== '' ? Number(subtotalRaw) : null;
-  const grandTotalNum = formFields.grandTotal !== '' ? Number(formFields.grandTotal) : null;
+  const subtotalNum = subtotalRaw !== '' ? parseNonNegativeOrZero(subtotalRaw) : null;
+  const grandTotalNum =
+    formFields.grandTotal !== '' ? parseNonNegativeOrZero(formFields.grandTotal) : null;
   const totalEffectiveFees = FEE_FIELDS.reduce(
-    (sum, fee) => sum + toNumberOrZero(formFields[fee.field]),
+    (sum, fee) => sum + parseNonNegativeOrZero(formFields[fee.field]),
     0
   );
   const liveCalculatedTotal =
-    subtotalNum !== null && Number.isFinite(subtotalNum) && subtotalNum >= 0
+    subtotalNum !== null && subtotalRaw !== ''
       ? Math.round((subtotalNum + totalEffectiveFees + Number.EPSILON) * 100) / 100
       : null;
   const liveDiff =
-    liveCalculatedTotal !== null && grandTotalNum !== null && Number.isFinite(grandTotalNum)
+    liveCalculatedTotal !== null && grandTotalNum !== null
       ? Math.round((grandTotalNum - liveCalculatedTotal + Number.EPSILON) * 100) / 100
       : 0;
-  const hasLiveMismatch =
-    liveCalculatedTotal !== null && grandTotalNum !== null && Math.abs(liveDiff) > 0.01;
+  const hasMismatch =
+    showMismatchWarning &&
+    liveCalculatedTotal !== null &&
+    grandTotalNum !== null &&
+    Math.abs(liveDiff) > 0.01;
 
-  const hasAnyError = Object.keys(fieldErrors).length > 0;
+  const pendingOfferCount = OFFER_DEFS.filter((def) => {
+    const t = parseNonNegativeOrZero(formFields[def.thresholdField]);
+    const fee = parseNonNegativeOrZero(formFields[def.feeField]);
+    if (t <= 0 || fee <= 0) return false;
+    const basis = confirmations[def.basisConfirmKey] ?? confirmations.thresholdBasis;
+    const waived = confirmations[def.waivedConfirmKey];
+    const isExcluded = Array.isArray(waived) && waived.length === 0;
+    if (isExcluded) return false;
+    const isChecked = Array.isArray(waived) && waived.includes(def.feeKey);
+    return !basis || !isChecked;
+  }).length;
 
   const toggleSingleOfferFee = (confirmKey, feeKey) => {
-    const current = Array.isArray(confirmations[confirmKey])
-      ? confirmations[confirmKey]
-      : [];
+    const current = Array.isArray(confirmations[confirmKey]) ? confirmations[confirmKey] : [];
     const next = current.includes(feeKey) ? [] : [feeKey];
     onConfirmationChange(confirmKey, next);
   };
 
   const hasMoreContent =
-    formFields.originalItemsTotal !== '' || formFields.advertisedSavings !== '';
+    formFields.originalItemsTotal !== '' ||
+    formFields.advertisedSavings !== '' ||
+    manualOffers.some((o) => formFields[o.thresholdField] !== '');
+
+  const sourceLabel = sourceMode ? SOURCE_LABELS[sourceMode] : null;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card animate-fade-up">
+    <section className="surface-card p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-bold text-navy-900">Review Cart Details</h2>
-            {isDemo ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 ring-1 ring-teal-200">
-                <FlaskConical className="h-3 w-3" />
-                Demo Cart
+            <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-navy-900">
+              Review Cart Details
+            </h2>
+            {sourceLabel && (
+              <span
+                className={`text-[11px] font-medium ${
+                  sourceMode === 'demo'
+                    ? 'text-brand-700'
+                    : sourceMode === 'screenshot'
+                      ? 'text-brand-700'
+                      : 'text-ink-muted'
+                }`}
+              >
+                · {sourceLabel}
               </span>
-            ) : (
-              sourceLabel && (
-                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
-                  {sourceLabel}
-                </span>
-              )
             )}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">Unlisted fees are assumed to be ₹0.</p>
+          <p className="mt-1 text-xs text-ink-muted">Unlisted fees are assumed to be ₹0.</p>
         </div>
 
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 hover:text-navy-900"
+          className="btn-ghost -mr-1.5 -mt-0.5 shrink-0 hover:bg-danger-50 hover:text-danger-600"
         >
-          <RotateCcw className="h-3 w-3" />
+          <RotateCcw className="h-3 w-3" strokeWidth={2} />
           Reset
         </button>
       </div>
 
       {fieldWarnings?.length > 0 && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-4 space-y-2">
           {fieldWarnings.map((warning, idx) => (
             <StatusBanner key={idx} variant="warning" message={warning} />
           ))}
         </div>
       )}
 
-      {/* Essential cart totals */}
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <MoneyInput
-          fieldKey="discountedItemsTotal"
-          label={FIELD_META.discountedItemsTotal.label}
-          value={formFields.discountedItemsTotal}
-          onChange={onFieldChange}
-          error={fieldErrors.discountedItemsTotal}
-          placeholder="e.g. 189"
-          highlightMissing={missingSet.has('discountedItemsTotal')}
-        />
-        <MoneyInput
-          fieldKey="grandTotal"
-          label="Grand total"
-          value={formFields.grandTotal}
-          onChange={onFieldChange}
-          error={fieldErrors.grandTotal}
-          placeholder="e.g. 233"
-          highlightMissing={missingSet.has('grandTotal')}
-        />
+      {/* Group 1: Required cart totals */}
+      <div className="mt-5">
+        <p className="eyebrow mb-2.5">Cart totals</p>
+        <div className="grid grid-cols-1 gap-x-3.5 gap-y-1 sm:grid-cols-2">
+          <MoneyInput
+            fieldKey="discountedItemsTotal"
+            label={FIELD_META.discountedItemsTotal.label}
+            value={formFields.discountedItemsTotal}
+            onChange={onFieldChange}
+            onFocus={onFieldFocus}
+            onBlur={onFieldBlur}
+            error={fieldErrors.discountedItemsTotal}
+            placeholder="189"
+            highlightMissing={missingSet.has('discountedItemsTotal')}
+          />
+          <MoneyInput
+            fieldKey="grandTotal"
+            label="Grand total"
+            value={formFields.grandTotal}
+            onChange={onFieldChange}
+            onFocus={onFieldFocus}
+            onBlur={onFieldBlur}
+            error={fieldErrors.grandTotal}
+            placeholder="233"
+            highlightMissing={missingSet.has('grandTotal')}
+          />
+        </div>
       </div>
 
-      {/* Applicable fees */}
-      {primaryFees.length > 0 && (
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {primaryFees.map((fee) => (
-            <MoneyInput
-              key={fee.field}
-              fieldKey={fee.field}
-              label={fee.label}
-              value={formFields[fee.field]}
-              onChange={onFieldChange}
-              error={fieldErrors[fee.field]}
-              placeholder="0"
-              badge={formFields[fee.field] === '' ? 'Assumed ₹0' : null}
-            />
-          ))}
-        </div>
-      )}
+      {/* Group 2: Fees (stable layout, never reparented while typing) */}
+      {(primaryFees.length > 0 || secondaryFees.length > 0) && (
+        <div className="mt-3 border-t border-line-subtle pt-4">
+          <p className="eyebrow mb-2.5">Fees &amp; charges</p>
 
-      {/* Compact toggle to edit defaulted/unlisted fees */}
-      {hiddenFees.length > 0 && (
-        <div className="mt-3">
-          <button
-            type="button"
-            onClick={() => setShowOtherFees((prev) => !prev)}
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:text-teal-800"
-          >
-            {showOtherFees ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-            <span>
-              {showOtherFees
-                ? 'Hide other fees'
-                : `Edit other fees (${hiddenFees.map((f) => f.label.replace(' charge', '')).join(', ')})`}
-            </span>
-          </button>
-
-          {showOtherFees && (
-            <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {hiddenFees.map((fee) => (
+          {primaryFees.length > 0 && (
+            <div className="grid grid-cols-1 gap-x-3.5 gap-y-1 sm:grid-cols-2">
+              {primaryFees.map((fee) => (
                 <MoneyInput
                   key={fee.field}
                   fieldKey={fee.field}
                   label={fee.label}
                   value={formFields[fee.field]}
                   onChange={onFieldChange}
+                  onFocus={onFieldFocus}
+                  onBlur={onFieldBlur}
                   error={fieldErrors[fee.field]}
                   placeholder="0"
                   badge={formFields[fee.field] === '' ? 'Assumed ₹0' : null}
@@ -425,137 +492,181 @@ export function ExtractionReview({
               ))}
             </div>
           )}
-        </div>
-      )}
 
-      {/* Short warning when calculated total differs from extracted grand total */}
-      {hasLiveMismatch && (
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-          <span>
-            Items + fees ({formatInr(liveCalculatedTotal)}) differs from grand total (
-            {formatInr(grandTotalNum)}) by {formatInr(Math.abs(liveDiff))}. Correct any field above
-            if needed.
-          </span>
-        </div>
-      )}
+          {secondaryFees.length > 0 && (
+            <div className={primaryFees.length > 0 ? 'mt-1' : ''}>
+              <button
+                type="button"
+                onClick={() => setShowOtherFees((prev) => !prev)}
+                className="inline-flex items-center gap-1 py-1 text-xs font-medium text-brand-700 transition-colors hover:text-brand-800"
+              >
+                {showOtherFees ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {showOtherFees
+                    ? 'Hide other fees'
+                    : `Edit other fees (${secondaryFees.map((f) => f.label.replace(' charge', '')).join(', ')})`}
+                </span>
+              </button>
 
-      {/* Show ONLY detected, applicable offers and their confirmation controls */}
-      {hasDetectedOffer && (
-        <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-4">
-          <h3 className="text-xs font-bold text-navy-900">Detected Offers</h3>
-          {showSurgeOffer && (
-            <OfferConfirmationCard
-              title="Surge waiver threshold"
-              thresholdField="surgeWaiverThreshold"
-              thresholdValue={formFields.surgeWaiverThreshold}
-              onThresholdChange={onFieldChange}
-              thresholdError={fieldErrors.surgeWaiverThreshold}
-              feeKey="surge"
-              feeLabel="Surge charge"
-              feeEffectiveValue={effectiveSurgeFee}
-              basisValue={confirmations.surgeThresholdBasis ?? confirmations.thresholdBasis}
-              onBasisChange={(val) => onConfirmationChange('surgeThresholdBasis', val)}
-              waivedFees={confirmations.surgeWaivedFees}
-              onToggleFee={(key) => toggleSingleOfferFee('surgeWaivedFees', key)}
-              formFields={formFields}
-            />
-          )}
-          {showDeliveryOffer && (
-            <OfferConfirmationCard
-              title="Free delivery threshold"
-              thresholdField="freeDeliveryThreshold"
-              thresholdValue={formFields.freeDeliveryThreshold}
-              onThresholdChange={onFieldChange}
-              thresholdError={fieldErrors.freeDeliveryThreshold}
-              feeKey="delivery"
-              feeLabel="Delivery charge"
-              feeEffectiveValue={effectiveDeliveryFee}
-              basisValue={confirmations.deliveryThresholdBasis ?? confirmations.thresholdBasis}
-              onBasisChange={(val) => onConfirmationChange('deliveryThresholdBasis', val)}
-              waivedFees={confirmations.deliveryWaivedFees}
-              onToggleFee={(key) => toggleSingleOfferFee('deliveryWaivedFees', key)}
-              formFields={formFields}
-            />
+              {showOtherFees && (
+                <div className="mt-2.5 grid grid-cols-1 gap-x-3.5 gap-y-1 sm:grid-cols-2">
+                  {secondaryFees.map((fee) => (
+                    <MoneyInput
+                      key={fee.field}
+                      fieldKey={fee.field}
+                      label={fee.label}
+                      value={formFields[fee.field]}
+                      onChange={onFieldChange}
+                      onFocus={onFieldFocus}
+                      onBlur={onFieldBlur}
+                      error={fieldErrors[fee.field]}
+                      placeholder="0"
+                      badge={formFields[fee.field] === '' ? 'Assumed ₹0' : null}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}
 
-      {/* Optional expandable section for original total, advertised savings & manual offer thresholds */}
-      <div className="mt-4 border-t border-slate-100 pt-3">
+      {/* Group 3: Automatically detected offers */}
+      {detectedOffers.length > 0 && (
+        <div className="mt-4 space-y-3 border-t border-line-subtle pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="eyebrow">Detected Offers</h3>
+            <span className="text-[11px] text-ink-muted">
+              {pendingOfferCount > 0 ? 'Confirm before calculating' : 'Ready'}
+            </span>
+          </div>
+          {detectedOffers.map((def) => (
+            <OfferRuleCard
+              key={def.id}
+              def={def}
+              originLabel={sourceMode === 'screenshot' ? 'Detected' : null}
+              thresholdValue={formFields[def.thresholdField]}
+              thresholdError={fieldErrors[def.thresholdField]}
+              onFieldChange={onFieldChange}
+              onFieldFocus={onFieldFocus}
+              onFieldBlur={onFieldBlur}
+              feeEffectiveValue={parseNonNegativeOrZero(formFields[def.feeField])}
+              basisValue={confirmations[def.basisConfirmKey] ?? confirmations.thresholdBasis}
+              onBasisChange={(val) => onConfirmationChange(def.basisConfirmKey, val)}
+              waivedFees={confirmations[def.waivedConfirmKey]}
+              onToggleFee={(feeKey) => toggleSingleOfferFee(def.waivedConfirmKey, feeKey)}
+              formFields={formFields}
+              alwaysShowControls
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Group 4: Optional & manually added details (collapsible) */}
+      <div className="mt-4 border-t border-line-subtle pt-3.5">
         <button
           type="button"
           onClick={() => setShowMoreDetails((prev) => !prev)}
-          className="flex w-full items-center justify-between text-left text-xs font-medium text-slate-600 hover:text-navy-900"
+          className="flex w-full items-center justify-between py-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-navy-900"
         >
           <span>
             More details (optional)
-            {hasMoreContent && <span className="ml-1.5 text-[10px] text-teal-700">• filled</span>}
+            {hasMoreContent && <span className="ml-1.5 text-[11px] text-brand-700">· added</span>}
           </span>
           {showMoreDetails ? (
-            <ChevronUp className="h-4 w-4 text-slate-400" />
+            <ChevronUp className="h-4 w-4 text-ink-muted" />
           ) : (
-            <ChevronDown className="h-4 w-4 text-slate-400" />
+            <ChevronDown className="h-4 w-4 text-ink-muted" />
           )}
         </button>
 
         {showMoreDetails && (
-          <div className="mt-3 space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <MoneyInput
-                fieldKey="originalItemsTotal"
-                label="Original total (MRP)"
-                value={formFields.originalItemsTotal}
-                onChange={onFieldChange}
-                error={fieldErrors.originalItemsTotal}
-                placeholder="Optional"
-                highlightMissing={missingSet.has('originalItemsTotal')}
-              />
-              <MoneyInput
-                fieldKey="advertisedSavings"
-                label="Advertised savings"
-                value={formFields.advertisedSavings}
-                onChange={onFieldChange}
-                error={fieldErrors.advertisedSavings}
-                placeholder="Optional"
-              />
+          <div className="mt-3.5 space-y-4">
+            <div>
+              <p className="eyebrow mb-2.5">Optional totals</p>
+              <div className="grid grid-cols-1 gap-x-3.5 gap-y-1 sm:grid-cols-2">
+                <MoneyInput
+                  fieldKey="originalItemsTotal"
+                  label="Original total (MRP)"
+                  value={formFields.originalItemsTotal}
+                  onChange={onFieldChange}
+                  onFocus={onFieldFocus}
+                  onBlur={onFieldBlur}
+                  error={fieldErrors.originalItemsTotal}
+                  placeholder="Optional"
+                  highlightMissing={missingSet.has('originalItemsTotal')}
+                />
+                <MoneyInput
+                  fieldKey="advertisedSavings"
+                  label="Advertised savings"
+                  value={formFields.advertisedSavings}
+                  onChange={onFieldChange}
+                  onFocus={onFieldFocus}
+                  onBlur={onFieldBlur}
+                  error={fieldErrors.advertisedSavings}
+                  placeholder="Optional"
+                />
+              </div>
             </div>
 
-            {(!showSurgeOffer || !showDeliveryOffer) && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {!showSurgeOffer && (
-                  <MoneyInput
-                    fieldKey="surgeWaiverThreshold"
-                    label="Surge waiver threshold"
-                    value={formFields.surgeWaiverThreshold}
-                    onChange={onFieldChange}
-                    error={fieldErrors.surgeWaiverThreshold}
-                    placeholder="None"
+            {manualOffers.length > 0 && (
+              <div className="space-y-3 border-t border-line-subtle pt-4">
+                <p className="eyebrow">Add Offer Thresholds Manually</p>
+                {manualOffers.map((def) => (
+                  <OfferRuleCard
+                    key={def.id}
+                    def={def}
+                    originLabel="Manual"
+                    thresholdValue={formFields[def.thresholdField]}
+                    thresholdError={fieldErrors[def.thresholdField]}
+                    onFieldChange={onFieldChange}
+                    onFieldFocus={onFieldFocus}
+                    onFieldBlur={onFieldBlur}
+                    feeEffectiveValue={parseNonNegativeOrZero(formFields[def.feeField])}
+                    basisValue={confirmations[def.basisConfirmKey] ?? confirmations.thresholdBasis}
+                    onBasisChange={(val) => onConfirmationChange(def.basisConfirmKey, val)}
+                    waivedFees={confirmations[def.waivedConfirmKey]}
+                    onToggleFee={(feeKey) => toggleSingleOfferFee(def.waivedConfirmKey, feeKey)}
+                    formFields={formFields}
+                    alwaysShowControls={false}
                   />
-                )}
-                {!showDeliveryOffer && (
-                  <MoneyInput
-                    fieldKey="freeDeliveryThreshold"
-                    label="Free delivery threshold"
-                    value={formFields.freeDeliveryThreshold}
-                    onChange={onFieldChange}
-                    error={fieldErrors.freeDeliveryThreshold}
-                    placeholder="None"
-                  />
-                )}
+                ))}
               </div>
             )}
           </div>
         )}
       </div>
 
+      {/* Steady bottom notice area — sits below all inputs so nothing above jumps */}
+      {hasMismatch && (
+        <div className="mt-4 flex items-start gap-2 rounded-control border border-caution-200 bg-caution-50 px-3 py-2.5 text-[11px] leading-4 text-caution-800">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-caution-600" />
+          <span>
+            Items + fees ({formatInr(liveCalculatedTotal)}) differs from grand total (
+            {formatInr(grandTotalNum)}) by {formatInr(Math.abs(liveDiff))}. Verify amounts if
+            needed.
+          </span>
+        </div>
+      )}
+
+      {pendingOfferCount > 0 && (
+        <p className="mt-3 text-[11px] font-medium text-caution-700">
+          Next step: confirm{' '}
+          {pendingOfferCount === 1 ? 'the offer rule' : `${pendingOfferCount} offer rules`} above,
+          then calculate.
+        </p>
+      )}
+
       <button
         type="button"
-        disabled={hasAnyError || isCalculating}
+        disabled={isCalculating}
         onClick={onCalculate}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-50"
+        className="btn-primary-lg mt-4 w-full"
       >
-        <Calculator className="h-4 w-4 text-teal-400" />
         <span>{isCalculating ? 'Calculating…' : 'Calculate Recommendation'}</span>
       </button>
     </section>
