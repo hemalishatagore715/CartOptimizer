@@ -12,19 +12,29 @@ export function createApp({ envConfig = getEnvConfig(), sarvamClient = null } = 
 
   app.disable('x-powered-by');
   app.use(
-    cors({
-      origin(origin, callback) {
-        // Allow same-origin / curl / local tools with no Origin header
-        if (!origin) return callback(null, true);
-        if (envConfig.corsOrigin.includes('*') || envConfig.corsOrigin.includes(origin)) {
-          return callback(null, true);
+    cors((req, callback) => {
+      const origin = req.header('Origin');
+      // Allow same-origin / curl / local tools with no Origin header
+      if (!origin) return callback(null, { origin: true });
+      if (envConfig.corsOrigin.includes('*') || envConfig.corsOrigin.includes(origin)) {
+        return callback(null, { origin: true });
+      }
+      // Allow any localhost dev port cleanly
+      if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        return callback(null, { origin: true });
+      }
+      // Allow true same-origin requests on deployed hosts (e.g. Vercel production & preview URLs)
+      const host = req.header('x-forwarded-host') || req.header('host');
+      if (host) {
+        try {
+          if (new URL(origin).host === host) {
+            return callback(null, { origin: true });
+          }
+        } catch {
+          // Malformed Origin header falls through to rejection
         }
-        // Allow any localhost dev port cleanly
-        if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error('Not allowed by CORS policy.'));
-      },
+      }
+      return callback(new Error('Not allowed by CORS policy.'));
     })
   );
 
